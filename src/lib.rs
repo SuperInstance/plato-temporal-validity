@@ -10,10 +10,12 @@
 //!
 //! ## API
 //! ```rust
-//! let tv = TemporalValidity::new(chrono_now());
-//! tv.is_valid();          // still within validity window?
-//! tv.decay_factor();      // 0.0-1.0 multiplier for scoring
-//! tv.refresh();           // extend validity window
+//! use plato_temporal_validity::TemporalValidity;
+//!
+//! let mut tv = TemporalValidity::new(1_700_000_000);
+//! tv.is_valid();             // still within validity window?
+//! tv.decay_factor();         // 0.0-1.0 multiplier for scoring
+//! tv.refresh(1_700_000_000); // extend validity window
 //! ```
 
 /// Temporal validity metadata for a tile.
@@ -39,8 +41,8 @@ impl TemporalValidity {
             created_at: now,
             refreshed_at: now,
             last_evidence_at: now,
-            validity_window: 7 * 24 * 3600,  // 1 week
-            grace_period: 30 * 24 * 3600,     // 1 month
+            validity_window: 7 * 24 * 3600, // 1 week
+            grace_period: 30 * 24 * 3600,   // 1 month
             now,
         }
     }
@@ -80,8 +82,12 @@ impl TemporalValidity {
     /// Decay factor: 1.0 = fresh, 0.0 = expired.
     /// Linear decay during grace period.
     pub fn decay_factor(&self) -> f64 {
-        if self.is_valid() { return 1.0; }
-        if self.is_expired() { return 0.0; }
+        if self.is_valid() {
+            return 1.0;
+        }
+        if self.is_expired() {
+            return 0.0;
+        }
         let grace_elapsed = self.age() - self.validity_window;
         let ratio = grace_elapsed as f64 / self.grace_period as f64;
         1.0 - ratio
@@ -90,7 +96,9 @@ impl TemporalValidity {
     /// Evidence recency bonus: 1.0 = evidence just now, 0.0 = no evidence ever.
     /// Decays with half-life of validity_window.
     pub fn evidence_bonus(&self) -> f64 {
-        if self.last_evidence_at == 0 { return 0.0; }
+        if self.last_evidence_at == 0 {
+            return 0.0;
+        }
         let evidence_age = self.evidence_age() as f64;
         let half_life = self.validity_window as f64;
         // Exponential decay: bonus = e^(-age * ln(2) / half_life)
@@ -122,9 +130,13 @@ impl TemporalValidity {
 
     /// Validity state description.
     pub fn state(&self) -> ValidityState {
-        if self.is_valid() { ValidityState::Valid }
-        else if self.in_grace() { ValidityState::Grace }
-        else { ValidityState::Expired }
+        if self.is_valid() {
+            ValidityState::Valid
+        } else if self.in_grace() {
+            ValidityState::Grace
+        } else {
+            ValidityState::Expired
+        }
     }
 }
 
@@ -166,7 +178,9 @@ pub struct TemporalStore {
 }
 
 impl TemporalStore {
-    pub fn new() -> Self { Self { tiles: Vec::new() } }
+    pub fn new() -> Self {
+        Self { tiles: Vec::new() }
+    }
 
     pub fn add(&mut self, tile: TemporalTile) {
         self.tiles.push(tile);
@@ -202,19 +216,27 @@ impl TemporalStore {
         }
     }
 
-    pub fn len(&self) -> usize { self.tiles.len() }
-    pub fn is_empty(&self) -> bool { self.tiles.is_empty() }
+    pub fn len(&self) -> usize {
+        self.tiles.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.tiles.is_empty()
+    }
 }
 
 impl Default for TemporalStore {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn now() -> u64 { 1_000_000 }
+    fn now() -> u64 {
+        1_000_000
+    }
 
     #[test]
     fn test_new_tile_is_valid() {
@@ -226,8 +248,7 @@ mod tests {
 
     #[test]
     fn test_tile_decays_in_grace() {
-        let mut tv = TemporalValidity::new(now())
-            .with_window(100, 100);
+        let mut tv = TemporalValidity::new(now()).with_window(100, 100);
         tv.advance(150); // past validity, in grace
         assert!(!tv.is_valid());
         assert!(tv.in_grace());
@@ -238,8 +259,7 @@ mod tests {
 
     #[test]
     fn test_tile_expires_after_grace() {
-        let mut tv = TemporalValidity::new(now())
-            .with_window(100, 100);
+        let mut tv = TemporalValidity::new(now()).with_window(100, 100);
         tv.advance(300); // past grace
         assert!(tv.is_expired());
         assert_eq!(tv.decay_factor(), 0.0);
@@ -247,8 +267,7 @@ mod tests {
 
     #[test]
     fn test_refresh_resets_validity() {
-        let mut tv = TemporalValidity::new(now())
-            .with_window(100, 100);
+        let mut tv = TemporalValidity::new(now()).with_window(100, 100);
         tv.advance(150);
         assert!(tv.in_grace());
         tv.refresh(tv.now);
@@ -257,17 +276,18 @@ mod tests {
 
     #[test]
     fn test_evidence_bonus_decay() {
-        let mut tv = TemporalValidity::new(now())
-            .with_window(100, 100);
+        let mut tv = TemporalValidity::new(now()).with_window(100, 100);
         tv.advance(100); // one half-life
         let bonus = tv.evidence_bonus();
-        assert!(bonus > 0.3 && bonus < 0.7, "bonus should be ~0.5 at half-life");
+        assert!(
+            bonus > 0.3 && bonus < 0.7,
+            "bonus should be ~0.5 at half-life"
+        );
     }
 
     #[test]
     fn test_temporal_score_with_evidence() {
-        let mut tv = TemporalValidity::new(now())
-            .with_window(100, 100);
+        let mut tv = TemporalValidity::new(now()).with_window(100, 100);
         tv.advance(50);
         tv.record_evidence(tv.now);
         let score = tv.temporal_score();
@@ -278,7 +298,11 @@ mod tests {
     fn test_temporal_tile_scored() {
         let mut tile = TemporalTile::new("t1", "hello", now());
         tile.validity = TemporalValidity::new(now()).with_window(100, 100);
-        assert!(tile.scored() >= 1.0, "fresh tile should score at least 1.0, got {}", tile.scored());
+        assert!(
+            tile.scored() >= 1.0,
+            "fresh tile should score at least 1.0, got {}",
+            tile.scored()
+        );
         tile.validity.advance(201);
         assert!(tile.scored() < 1.0);
     }
