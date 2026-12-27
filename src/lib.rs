@@ -71,12 +71,12 @@ impl TemporalValidity {
     /// Is this tile in the grace period (decaying but not expired)?
     pub fn in_grace(&self) -> bool {
         let age = self.age();
-        age > self.validity_window && age <= self.validity_window + self.grace_period
+        age > self.validity_window && age <= self.validity_window.saturating_add(self.grace_period)
     }
 
     /// Is this tile expired (beyond grace period)?
     pub fn is_expired(&self) -> bool {
-        self.age() > self.validity_window + self.grace_period
+        self.age() > self.validity_window.saturating_add(self.grace_period)
     }
 
     /// Decay factor: 1.0 = fresh, 0.0 = expired.
@@ -100,10 +100,11 @@ impl TemporalValidity {
             return 0.0;
         }
         let evidence_age = self.evidence_age() as f64;
-        let half_life = self.validity_window as f64;
-        // Exponential decay: bonus = e^(-age * ln(2) / half_life)
-        let lambda = 0.693 / half_life; // ln(2)
-        (-lambda * evidence_age).exp()
+        if self.validity_window == 0 {
+            // No half-life at all: only evidence from this very second counts.
+            return if self.evidence_age() == 0 { 1.0 } else { 0.0 };
+        }
+        (-evidence_age / self.validity_window as f64).exp2()
     }
 
     /// Combined score: decay_factor * (1.0 + evidence_bonus * 0.5).
@@ -114,12 +115,14 @@ impl TemporalValidity {
 
     /// Refresh: extend validity window to current time.
     pub fn refresh(&mut self, now: u64) {
+        self.now = self.now.max(now);
         self.refreshed_at = now;
         self.last_evidence_at = now;
     }
 
     /// Record new evidence (updates last_evidence_at).
     pub fn record_evidence(&mut self, now: u64) {
+        self.now = self.now.max(now);
         self.last_evidence_at = now;
     }
 
@@ -197,7 +200,16 @@ impl TemporalStore {
     /// Top-k tiles by temporal score.
     pub fn top_k(&self, k: usize) -> Vec<&TemporalTile> {
         let mut sorted: Vec<_> = self.tiles.iter().collect();
-        sorted.sort_by(|a, b| b.scored().partial_cmp(&a.scored()).unwrap());
+        // A score that is not a number ranks last.
+        let key = |t: &TemporalTile| {
+            let s = t.scored();
+            if s.is_nan() {
+                f64::NEG_INFINITY
+            } else {
+                s
+            }
+        };
+        sorted.sort_by(|a, b| key(b).total_cmp(&key(a)));
         sorted.truncate(k);
         sorted
     }
