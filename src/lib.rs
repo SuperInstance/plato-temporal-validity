@@ -379,3 +379,8 @@ mod tests {
         assert_eq!(state, ValidityState::Valid);
     }
 }
+
+/// Compiles and runs the README's examples as tests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
